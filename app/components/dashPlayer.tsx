@@ -187,7 +187,7 @@ useEffect(() => {
 
       player.configure({
         streaming: {
-          bufferingGoal: 300,
+          bufferingGoal: 600,
           rebufferingGoal: 4,
           bufferBehind: 30,
           retryParameters: {
@@ -232,7 +232,7 @@ useEffect(() => {
 
               newPlayer.configure({
                 streaming: {
-                  bufferingGoal: 300,
+                  bufferingGoal: 600,
                   rebufferingGoal: 4,
                   bufferBehind: 30,
                   retryParameters: {

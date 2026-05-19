@@ -159,9 +159,9 @@ const VideoPlayer: React.FC<Props> = ({
       liveMaxLatencyDurationCount: 6,
       
       // Aggressive buffering options for offline resilience:
-      maxBufferLength: 300,             // Buffer up to 300 seconds (5 minutes) ahead (default 30)
-      maxMaxBufferLength: 600,          // Maximum allowed buffer length of 10 minutes (default 600)
-      maxBufferSize: 250 * 1024 * 1024, // Increase max buffer size limit to 250MB (default 60MB)
+      maxBufferLength: 600,             // Buffer up to 600 seconds (10 minutes) ahead (default 30)
+      maxMaxBufferLength: 900,          // Maximum allowed buffer length of 15 minutes (default 600)
+      maxBufferSize: 500 * 1024 * 1024, // Increase max buffer size limit to 500MB (default 60MB)
       
       // Extensive retry behavior when offline:
       manifestLoadingMaxRetry: 30,

@@ -113,129 +113,7 @@ export async function POST(req: NextRequest) {
       }
     });
 
-    // --- Batch Sync Logic Start ---
-    async function fetchPurchasedBatches(accessToken: string, amount: string) {
-      const rid = uuidv4();
-      const response = await fetch(
-        `${BASE_URL}/batch-service/v1/batches/purchased-batches?page=1&type=ALL&amount=${amount}`,
-        {
-          method: "GET",
-          headers: {
-            accept: "application/json, text/plain, */*",
-            authorization: `Bearer ${accessToken}`,
-            "client-id": "5eb393ee95fab7468a79d189",
-            "client-type": "WEB",
-            "client-version": "1.1.1",
-            randomid: rid,
-          },
-        }
-      );
-      const resData = await response.json().catch(() => ({}));
-      if (!resData.success || !Array.isArray(resData.data)) return [];
-      return resData.data.map((item: any) => item.batch || item);
-    }
-
-    const { getBatchInfo } = await import("@/lib/batch");
-
-    // Fetch both PAID and FREE batches
-    const [paidBatches, freeBatches] = await Promise.all([
-      fetchPurchasedBatches(realAccessToken, "paid"),
-      fetchPurchasedBatches(realAccessToken, "free")
-    ]);
-    const allBatches = [...paidBatches, ...freeBatches];
-    const allowedBatchIds = allBatches.map((batch: any) => batch._id);
-
-    // Delete user's enrolled batches that are no longer owned/purchased - disabled for permanent saving
-    /*
-    await prisma.userEnrolledBatch.deleteMany({
-      where: {
-        userId: user.id,
-        batchId: { notIn: allowedBatchIds }
-      }
-    });
-    */
-
-    // Delete user's enrolled tokens for batches they no longer own - disabled for permanent saving
-    /*
-    const tokensToDelete = await prisma.enrolledToken.findMany({
-      where: {
-        ownerId: user.id,
-        batch: {
-          batchId: { notIn: allowedBatchIds }
-        }
-      },
-      select: { id: true }
-    });
-    if (tokensToDelete.length > 0) {
-      await prisma.enrolledToken.deleteMany({
-        where: {
-          id: { in: tokensToDelete.map((t) => t.id) }
-        }
-      });
-    }
-    */
-
-    for (const batch of allBatches) {
-      const batchDetails = await getBatchInfo(batch._id, "details");
-      const batchPrice = batchDetails?.fee?.total || 0;
-      const batchDoc = {
-        batchName: batchDetails?.name || batch.name || "Unknown Batch",
-        batchPrice: batchPrice,
-        batchImage:
-          batchDetails?.iosPreviewImageUrl ||
-          (batchDetails?.previewImage?.baseUrl && batchDetails?.previewImage?.key
-            ? batchDetails.previewImage.baseUrl + batchDetails.previewImage.key
-            : ""),
-        template: batchDetails?.template || "NORMAL",
-        BatchType: batchPrice > 0 ? ("PAID" as const) : ("FREE" as const),
-        language: batchDetails?.language || "English",
-        byName: batchDetails?.byName || "Unknown",
-        startDate: batchDetails?.startDate || "",
-        endDate: batchDetails?.endDate || "",
-        batchStatus: !(batchDetails?.isBlocked || batch.isBlocked),
-      };
-
-      const upsertedBatch = await prisma.batch.upsert({
-        where: { batchId: batch._id },
-        update: batchDoc,
-        create: {
-          batchId: batch._id,
-          ...batchDoc,
-        },
-      });
-
-      // Update or create enrolled tokens (for video access)
-      const existingToken = await prisma.enrolledToken.findFirst({
-        where: { ownerId: user!.id, batchId: upsertedBatch.id },
-      });
-
-      if (existingToken) {
-        await prisma.enrolledToken.update({
-          where: { id: existingToken.id },
-          data: {
-            accessToken: realAccessToken,
-            refreshToken: realRefreshToken,
-            tokenStatus: true,
-            randomId,
-            updatedAt: new Date(),
-          },
-        });
-      } else {
-        await prisma.enrolledToken.create({
-          data: {
-            ownerId: user!.id,
-            batchId: upsertedBatch.id,
-            accessToken: realAccessToken,
-            refreshToken: realRefreshToken,
-            tokenStatus: true,
-            randomId,
-          },
-        });
-      }
-    }
-    // --- Batch Sync Logic End ---
-
-    // Update all existing enrolled tokens for this user globally
+    // Sync all existing tokens synchronously first (takes milliseconds) so the user can immediately access current courses
     await prisma.enrolledToken.updateMany({
       where: { ownerId: user.id },
       data: {
@@ -246,6 +124,107 @@ export async function POST(req: NextRequest) {
         tokenStatus: true,
       },
     });
+
+    // Run heavy Penpencil batch fetching and upserting asynchronously in the background
+    const syncBatchesPromise = (async () => {
+      try {
+        const { getBatchInfo } = await import("@/lib/batch");
+
+        async function fetchPurchasedBatches(accessToken: string, amount: string) {
+          const rid = uuidv4();
+          const response = await fetch(
+            `${BASE_URL}/batch-service/v1/batches/purchased-batches?page=1&type=ALL&amount=${amount}`,
+            {
+              method: "GET",
+              headers: {
+                accept: "application/json, text/plain, */*",
+                authorization: `Bearer ${accessToken}`,
+                "client-id": "5eb393ee95fab7468a79d189",
+                "client-type": "WEB",
+                "client-version": "1.1.1",
+                randomid: rid,
+              },
+            }
+          );
+          const resData = await response.json().catch(() => ({}));
+          if (!resData.success || !Array.isArray(resData.data)) return [];
+          return resData.data.map((item: any) => item.batch || item);
+        }
+
+        const [paidBatches, freeBatches] = await Promise.all([
+          fetchPurchasedBatches(realAccessToken, "paid"),
+          fetchPurchasedBatches(realAccessToken, "free")
+        ]);
+        const allBatches = [...paidBatches, ...freeBatches];
+
+        for (const batch of allBatches) {
+          const batchDetails = await getBatchInfo(batch._id, "details");
+          const batchPrice = batchDetails?.fee?.total || 0;
+          const batchDoc = {
+            batchName: batchDetails?.name || batch.name || "Unknown Batch",
+            batchPrice: batchPrice,
+            batchImage:
+              batchDetails?.iosPreviewImageUrl ||
+              (batchDetails?.previewImage?.baseUrl && batchDetails?.previewImage?.key
+                ? batchDetails.previewImage.baseUrl + batchDetails.previewImage.key
+                : ""),
+            template: batchDetails?.template || "NORMAL",
+            BatchType: batchPrice > 0 ? ("PAID" as const) : ("FREE" as const),
+            language: batchDetails?.language || "English",
+            byName: batchDetails?.byName || "Unknown",
+            startDate: batchDetails?.startDate || "",
+            endDate: batchDetails?.endDate || "",
+            batchStatus: !(batchDetails?.isBlocked || batch.isBlocked),
+          };
+
+          const upsertedBatch = await prisma.batch.upsert({
+            where: { batchId: batch._id },
+            update: batchDoc,
+            create: {
+              batchId: batch._id,
+              ...batchDoc,
+            },
+          });
+
+          // Update or create enrolled tokens (for video access)
+          const existingToken = await prisma.enrolledToken.findFirst({
+            where: { ownerId: user!.id, batchId: upsertedBatch.id },
+          });
+
+          if (existingToken) {
+            await prisma.enrolledToken.update({
+              where: { id: existingToken.id },
+              data: {
+                accessToken: realAccessToken,
+                refreshToken: realRefreshToken,
+                tokenStatus: true,
+                randomId,
+                updatedAt: new Date(),
+              },
+            });
+          } else {
+            await prisma.enrolledToken.create({
+              data: {
+                ownerId: user!.id,
+                batchId: upsertedBatch.id,
+                accessToken: realAccessToken,
+                refreshToken: realRefreshToken,
+                tokenStatus: true,
+                randomId,
+              },
+            });
+          }
+        }
+        console.log(`[Batch Sync Success] for user ${user!.phoneNumber}`);
+      } catch (syncErr) {
+        console.error("[Background Batch Sync Error]:", syncErr);
+      }
+    })();
+
+    // Defer execution until after response has been sent on platforms that support it (Vercel)
+    if (typeof (req as any).waitUntil === "function") {
+      (req as any).waitUntil(syncBatchesPromise);
+    }
 
     const payload = {
       userId: user.id,

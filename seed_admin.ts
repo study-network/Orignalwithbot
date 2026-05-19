@@ -9,8 +9,8 @@ const adapter = new PrismaPg(pool);
 const prisma = new PrismaClient({ adapter });
 
 async function main() {
-  const username = 'admin';
-  const plainPassword = 'admin@123';
+  const username = 'VaradK_23@';
+  const plainPassword = 'Kakade tv5@';
 
   const salt = await bcrypt.genSalt(10);
   const hashedPassword = await bcrypt.hash(plainPassword, salt);

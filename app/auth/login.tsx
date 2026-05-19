@@ -8,7 +8,7 @@ import { LucideTriangleAlert, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 
 
-export default function Login() {
+export default function Login({ serverInfo: initialServerInfo }: { serverInfo?: any }) {
   const [step, setStep] = useState<"phone" | "otp">("phone");
   const [phone, setPhone] = useState("");
   const [otp, setOtp] = useState("");
@@ -16,30 +16,34 @@ export default function Login() {
   const [loading, setLoading] = useState(false);
   const [resendTimer, setResendTimer] = useState(15); // 15 seconds countdown !! --> SATISH
   const [canResend, setCanResend] = useState(false);
-  const [serverInfo, setServerInfo] = useState<any>(null);
+  const [serverInfo, setServerInfo] = useState<any>(initialServerInfo || null);
   const [verified, setVerified] = useState(false);
   const router = useRouter();
 
-  // Get server info from global window object
+  // Get server info from global window object or fallback fetch
   useEffect(() => {
-    const globalServerInfo = (window as any).__SERVER_INFO__;
-    if (globalServerInfo) {
-      setServerInfo(globalServerInfo);
+    if (initialServerInfo) {
+      setServerInfo(initialServerInfo);
     } else {
-      // Fallback: fetch server info if not available globally
-      async function fetchServerInfo() {
-        try {
-          const res = await fetch("/api/auth/serverInfo");
-          if (!res.ok) throw new Error("Failed to fetch server info");
-          const data = await res.json();
-          setServerInfo(data);
-        } catch (err) {
-          setError("Could not load server info");
+      const globalServerInfo = (window as any).__SERVER_INFO__;
+      if (globalServerInfo) {
+        setServerInfo(globalServerInfo);
+      } else {
+        // Fallback: fetch server info if not available globally or via props
+        async function fetchServerInfo() {
+          try {
+            const res = await fetch("/api/auth/serverInfo");
+            if (!res.ok) throw new Error("Failed to fetch server info");
+            const data = await res.json();
+            setServerInfo(data);
+          } catch (err) {
+            setError("Could not load server info");
+          }
         }
+        fetchServerInfo();
       }
-      fetchServerInfo();
     }
-  }, []);
+  }, [initialServerInfo]);
   const isDirectLogin: boolean = serverInfo?.isDirectLoginOpen ?? false;
   const botUsername = serverInfo?.tg_bot;
 

@@ -1,6 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import dbConnect from "@/lib/mongodb";
-import ServerConfig from "@/models/ServerConfig";
+import prisma from "@/lib/prisma";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 
@@ -17,8 +16,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(400).json({ message: "Username and password required" });
   }
 
-  await dbConnect();
-  const config = await ServerConfig.findOne({ _id: 1 });
+  const config = await prisma.serverConfig.findUnique({ where: { id: 1 } });
   if (!config || !config.username) {
     return res.status(401).json({ message: "Admin not configured" });
   }
@@ -36,7 +34,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const cookieSecurity = isProd
     ? "; SameSite=None; Secure"
-    : "; SameSite=Lax"; // for dev use
+    : "; SameSite=Lax";
 
   res.setHeader("Set-Cookie", [
     `admin_token=${token}; Path=/; HttpOnly${cookieSecurity}; Max-Age=${60 * 60 * 2}`

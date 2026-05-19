@@ -157,6 +157,19 @@ const VideoPlayer: React.FC<Props> = ({
       startPosition: isLiveStream ? -1 : 0,
       liveSyncDurationCount: 3,
       liveMaxLatencyDurationCount: 6,
+      
+      // Aggressive buffering options for offline resilience:
+      maxBufferLength: 300,             // Buffer up to 300 seconds (5 minutes) ahead (default 30)
+      maxMaxBufferLength: 600,          // Maximum allowed buffer length of 10 minutes (default 600)
+      maxBufferSize: 250 * 1024 * 1024, // Increase max buffer size limit to 250MB (default 60MB)
+      
+      // Extensive retry behavior when offline:
+      manifestLoadingMaxRetry: 30,
+      manifestLoadingRetryDelay: 1000,
+      levelLoadingMaxRetry: 30,
+      levelLoadingRetryDelay: 1000,
+      fragLoadingMaxRetry: 30,
+      fragLoadingRetryDelay: 1000,
     });
 
     hlsRef.current = hls;
@@ -495,11 +508,10 @@ const VideoPlayer: React.FC<Props> = ({
                   </div>
                   <div className="total-time-placeholder">
                     <div
-                      className={`text-sm p-1 rounded-md flex items-center text-center flex-row gap-1 cursor-pointer ${
-                        isLive
+                      className={`text-sm p-1 rounded-md flex items-center text-center flex-row gap-1 cursor-pointer ${isLive
                           ? "bg-red-500"
                           : "border border-red-500 text-white"
-                      }`}
+                        }`}
                       title="Go to Live"
                       onClick={goToLive}
                     >

@@ -39,7 +39,7 @@ import AdminLayout from "@/app/components/AdminLayout";
 import { toast } from "sonner";
 
 interface User {
-  _id: string;
+  id: string;
   UserName: string;
   phoneNumber: string;
   telegramId?: string;
@@ -375,11 +375,11 @@ export default function UsersPage() {
         ) : (
           <div className="space-y-3 lg:space-y-4">
             {users.map((user) => (
-              <Card key={user._id} className="overflow-hidden">
+              <Card key={user.id} className="overflow-hidden">
                 {/* User Summary */}
                 <div
                   className="p-3 lg:p-4 cursor-pointer hover:bg-gray-50 transition-colors"
-                  onClick={() => toggleUserExpansion(user._id)}
+                  onClick={() => toggleUserExpansion(user.id)}
                 >
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3 lg:gap-4 min-w-0 flex-1">
@@ -461,7 +461,7 @@ export default function UsersPage() {
                           {user.batches.length} batches
                         </Badge>
                       </div>
-                      {expandedUser === user._id ? (
+                      {expandedUser === user.id ? (
                         <ChevronUp className="w-4 h-4 lg:w-5 lg:h-5 text-gray-400 flex-shrink-0" />
                       ) : (
                         <ChevronDown className="w-4 h-4 lg:w-5 lg:h-5 text-gray-400 flex-shrink-0" />
@@ -471,7 +471,7 @@ export default function UsersPage() {
                 </div>
 
                 {/* Expanded User Details */}
-                {expandedUser === user._id && (
+                {expandedUser === user.id && (
                   <div className="border-t bg-gray-50 p-4 lg:p-6">
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 lg:gap-6">
                       {/* User Details */}
@@ -485,7 +485,7 @@ export default function UsersPage() {
                               User ID:
                             </span>
                             <span className="text-xs lg:text-sm font-mono text-gray-900 break-all">
-                              {user._id}
+                              {user.id}
                             </span>
                           </div>
                           <div className="flex flex-row justify-between gap-1">
@@ -561,31 +561,31 @@ export default function UsersPage() {
                           {/* Token Status Section */}
                           <div className="pt-3 border-t border-gray-200">
                             <div className="flex flex-row justify-between items-center gap-2">
-                              {tokenStatus[user._id] && (
+                              {tokenStatus[user.id] && (
                                 <div className="flex items-center gap-2">
                                   <Shield className="w-4 h-4 text-gray-500" />
                                   <span className="text-xs lg:text-sm text-gray-600">
                                     Token Status:
                                   </span>
-                                  {getTokenStatusIcon(tokenStatus[user._id])}
+                                  {getTokenStatusIcon(tokenStatus[user.id])}
                                   <span className="text-xs lg:text-sm font-medium">
-                                    {getTokenStatusText(tokenStatus[user._id])}
+                                    {getTokenStatusText(tokenStatus[user.id])}
                                   </span>
                                 </div>
                               )}
 
-                              {!tokenStatus[user._id] ? (
+                              {!tokenStatus[user.id] ? (
                                 <Button
                                   size="sm"
                                   variant="outline"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    checkTokenStatus(user._id);
+                                    checkTokenStatus(user.id);
                                   }}
-                                  disabled={checkingToken === user._id}
+                                  disabled={checkingToken === user.id}
                                   className="text-xs px-2 py-1 lg:px-3 lg:py-2 w-full"
                                 >
-                                  {checkingToken === user._id ? (
+                                  {checkingToken === user.id ? (
                                     <div className="flex items-center gap-1">
                                       <div className="animate-spin rounded-full h-3 w-3 border-b-2 border-current"></div>
                                       <span>Checking...</span>
@@ -603,12 +603,12 @@ export default function UsersPage() {
                                   variant="ghost"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    checkTokenStatus(user._id);
+                                    checkTokenStatus(user.id);
                                   }}
-                                  disabled={checkingToken === user._id}
+                                  disabled={checkingToken === user.id}
                                   className="text-xs p-1 lg:p-2"
                                 >
-                                  {checkingToken === user._id ? (
+                                  {checkingToken === user.id ? (
                                     <div className="animate-spin rounded-full h-3 w-3 border-b-2 border-current"></div>
                                   ) : (
                                     <RefreshCw className="w-3 h-3 lg:w-4 lg:h-4" />

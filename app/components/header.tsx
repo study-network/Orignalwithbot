@@ -92,22 +92,18 @@ export function Header({ isMobileMenuOpen, setIsMobileMenuOpen }: HeaderProps) {
   const handleLogout = async () => {
     try {
       // Call logout API to clear cookies server-side
-      const res = await fetch("/api/logout", {
+      await fetch("/api/logout", {
         method: "POST",
         credentials: "include", // important to send cookies
       });
-
-      if (!res.ok) {
-        throw new Error("Failed to logout");
-      }
-
-      // Clear localStorage client-side
+    } catch (error) {
+      console.error("Logout API failed:", error);
+    } finally {
+      // Always clear localStorage client-side
       localStorage.clear();
 
-      // Redirect to login or home page
+      // Always redirect to login or home page
       router.push("/auth");
-    } catch (error) {
-      console.error("Logout failed:", error);
     }
   };
   useEffect(() => {

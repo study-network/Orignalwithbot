@@ -1,8 +1,7 @@
 // utils/verifyUser.ts
 import { NextApiRequest } from "next";
 import jwt from "jsonwebtoken";
-import dbConnect from "@/lib/mongodb";
-import User from "@/models/User";
+import prisma from "@/lib/prisma";
 
 const JWT_SECRET = process.env.JWT_SECRET!;
 
@@ -14,17 +13,14 @@ export const verifyUser = async (req: NextApiRequest) => {
   }
 
   try {
-    // Connect to DB if not already connected
-    await dbConnect();
-
     const decoded: any = jwt.verify(token, JWT_SECRET);
-    const user = await User.findById(decoded.userId);
+    const user = await prisma.user.findUnique({ where: { id: decoded.userId } });
 
     if (!user) {
       throw new Error("User not found");
     }
 
-    return user; // Return full user document
+    return user; 
   } catch (err: any) {
     console.error("Token verification failed:", err);
     throw new Error("Unauthorized: Invalid or expired token");

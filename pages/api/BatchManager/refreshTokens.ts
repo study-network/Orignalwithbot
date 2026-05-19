@@ -1,7 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import dbConnect from "@/lib/mongodb";
-import Batch from "@/models/Batch";
-import User from "@/models/User";
+import prisma from "@/lib/prisma";
 import { v4 as uuidv4 } from "uuid";
 
 const TELEGRAM_BOT_TOKEN = process.env.BOT_TOKEN;
@@ -13,70 +11,49 @@ async function sendTelegramLog(message: string) {
     await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        chat_id: TELEGRAM_CHANNEL_ID,
-        text: message,
-        parse_mode: "Markdown",
-      }),
+      body: JSON.stringify({ chat_id: TELEGRAM_CHANNEL_ID, text: message, parse_mode: "Markdown" }),
     });
   } catch (err: any) {
     console.error("Failed to send Telegram log:", err);
   }
 }
 
-export default async function handler(
-  req: NextApiRequest,
-  res: NextApiResponse
-) {
+export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "GET") {
     return res.status(405).json({ error: "Method not allowed" });
   }
 
   try {
-    await dbConnect();
+    const batches = await prisma.batch.findMany({
+      where: { batchStatus: true },
+      include: { enrolledTokens: true },
+    });
 
-    const batches = await Batch.find({ batchStatus: true });
-    const tokenMap = new Map();
+    // Collect unique tokens keyed by ownerId:refreshToken
+    const tokenMap = new Map<string, { ownerId: string; refreshToken: string; tokenIds: string[] }>();
 
-    // Step 1: Collect unique tokens by ownerId + refreshToken
     for (const batch of batches) {
       for (const token of batch.enrolledTokens) {
         if (!token.tokenStatus || !token.refreshToken) continue;
-
-        const key = `${token.ownerId.toString()}:${token.refreshToken}`;
-
+        const key = `${token.ownerId}:${token.refreshToken}`;
         if (!tokenMap.has(key)) {
-          tokenMap.set(key, {
-            ownerId: token.ownerId,
-            refreshToken: token.refreshToken,
-            affectedBatches: [batch._id],
-          });
+          tokenMap.set(key, { ownerId: token.ownerId, refreshToken: token.refreshToken, tokenIds: [token.id] });
         } else {
-          tokenMap.get(key).affectedBatches.push(batch._id);
+          tokenMap.get(key)!.tokenIds.push(token.id);
         }
       }
     }
 
-    // Step 2: Refresh each unique token once
-    for (const [key, entry] of tokenMap.entries()) {
-      const { ownerId, refreshToken, affectedBatches } = entry;
-      const randomId = uuidv4(); // ✅ Generate randomId
+    for (const [, entry] of tokenMap.entries()) {
+      const { ownerId, refreshToken, tokenIds } = entry;
+      const randomId = uuidv4();
 
       try {
-        const response = await fetch(
-          "https://api.penpencil.co/v3/oauth/refresh-token",
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Randomid: randomId, // ✅ Use in request
-            },
-            body: JSON.stringify({
-              refresh_token: refreshToken,
-              client_id: "system-admin",
-            }),
-          }
-        );
+        const response = await fetch("https://api.penpencil.co/v3/oauth/refresh-token", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Randomid: randomId },
+          body: JSON.stringify({ refresh_token: refreshToken, client_id: "system-admin" }),
+        });
 
         if (!response.ok) throw new Error("Refresh failed");
 
@@ -84,82 +61,35 @@ export default async function handler(
         const access = data.access_token;
         const refresh = data.refresh_token;
 
-        // Step 3a: Update all matching tokens in batches
-        await Batch.updateMany(
-          {
-            _id: { $in: affectedBatches },
-            "enrolledTokens.ownerId": ownerId,
-            "enrolledTokens.refreshToken": refreshToken,
-          },
-          {
-            $set: {
-              "enrolledTokens.$.accessToken": access,
-              "enrolledTokens.$.refreshToken": refresh,
-              "enrolledTokens.$.updatedAt": new Date(),
-              "enrolledTokens.$.tokenStatus": true,
-              "enrolledTokens.$.randomId": randomId, // ✅ Save randomId
-            },
-          }
-        );
+        await prisma.enrolledToken.updateMany({
+          where: { id: { in: tokenIds } },
+          data: { accessToken: access, refreshToken: refresh, updatedAt: new Date(), tokenStatus: true, randomId },
+        });
 
-        // Step 3b: Update user's ActualToken
-        await User.findByIdAndUpdate(ownerId, {
-          ActualToken: access,
-          ActualRefresh: refresh,
+        await prisma.user.update({
+          where: { id: ownerId },
+          data: { ActualToken: access, ActualRefresh: refresh },
         });
       } catch (err: any) {
         console.error("Failed to refresh token for", ownerId, err);
-
-        // ❌ Mark tokens inactive if refresh failed
-        await Batch.updateMany(
-          {
-            _id: { $in: affectedBatches },
-            "enrolledTokens.ownerId": ownerId,
-            "enrolledTokens.refreshToken": refreshToken,
-          },
-          {
-            $set: {
-              "enrolledTokens.$.tokenStatus": false,
-              "enrolledTokens.$.updatedAt": new Date(),
-            },
-          }
-        );
+        await prisma.enrolledToken.updateMany({
+          where: { id: { in: tokenIds } },
+          data: { tokenStatus: false, updatedAt: new Date() },
+        });
       }
     }
 
-    const updatedBatchesCount = batches.length;
-    const updatedTokensCount = Array.from(tokenMap.values()).length;
-
     const now = new Date();
     const formattedDate = now.toLocaleString("en-GB", {
-      timeZone: "Asia/Kolkata",
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hour12: true,
+      timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric",
+      hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true,
     });
 
-    const message = `
-✅ *Batch Tokens Refreshed Successfully!*
+    await sendTelegramLog(`✅ *Batch Tokens Refreshed Successfully!*\n\n🗓 *Date (IST):* ${formattedDate}\n📦 *Batches Updated:* ${batches.length}\n🔑 *Tokens Refreshed:* ${tokenMap.size}`);
 
-🗓 *Date (IST):* ${formattedDate}\n
-📦 *Batches Updated:* ${updatedBatchesCount}\n
-🔑 *Tokens Refreshed:* ${updatedTokensCount}
-`;
-
-    await sendTelegramLog(message);
-
-    return res.status(200).json({
-      success: true,
-      message: "Token refresh cycle complete.",
-    });
+    return res.status(200).json({ success: true, message: "Token refresh cycle complete." });
   } catch (error) {
     console.error("Fatal refresh error:", error);
-    return res
-      .status(500)
-      .json({ success: false, error: "Internal server error." });
+    return res.status(500).json({ success: false, error: "Internal server error." });
   }
 }

@@ -1,10 +1,9 @@
-import dbConnect from "@/lib/mongodb";
-import ServerConfig from "@/models/ServerConfig";
+import prisma from "@/lib/prisma";
 
 export const DEFAULT_SERVER_INFO = {
-  webName: process.env.NEXT_PUBLIC_APP_NAME || "PowerStudy",
+  webName: process.env.NEXT_PUBLIC_APP_NAME || "VDK Study",
   sidebarLogoUrl: "/logo.png",
-  sidebarTitle: "PowerStudy",
+  sidebarTitle: "VDK Study",
   tg_channel: "PwQuantum",
   tg_username: "PwQuantum",
   isDirectLoginOpen: true,
@@ -12,32 +11,30 @@ export const DEFAULT_SERVER_INFO = {
   shortner_servers: []
 };
 
+let cachedConfig: any = null;
+let lastFetchTime = 0;
+const CACHE_TTL = 10000; // 10 seconds in-memory cache TTL
+
 export async function getServerInfoInternal() {
+  const now = Date.now();
+  if (cachedConfig && (now - lastFetchTime < CACHE_TTL)) {
+    return cachedConfig;
+  }
+
   try {
-    const db = await dbConnect();
-    if (!db) return DEFAULT_SERVER_INFO;
+    const rawConfig = await prisma.serverConfig.findUnique({ 
+      where: { id: 1 },
+      include: { shortner_servers: true }
+    });
 
-    // If not connected, wait briefly but don't block forever
-    if (db.connection.readyState !== 1) {
-       for (let i = 0; i < 10; i++) {
-         await new Promise(resolve => setTimeout(resolve, 100));
-         if (db.connection.readyState === 1) break;
-       }
-    }
-
-    // If still not connected, use fallbacks silently
-    if (db.connection.readyState !== 1) {
-       return DEFAULT_SERVER_INFO;
-    }
-
-    const rawConfig = await ServerConfig.findOne({ _id: 1 }).lean() as any;
     if (!rawConfig) {
       console.warn("[getServerInfoInternal] Server config not found in database. Using fallbacks.");
+      cachedConfig = DEFAULT_SERVER_INFO;
+      lastFetchTime = now;
       return DEFAULT_SERVER_INFO;
     }
 
-    // Manual reconstruction to ensure no hidden properties, toJSON methods, or Mongoose proxies remain
-    return {
+    const result = {
       webName: String(rawConfig.webName || DEFAULT_SERVER_INFO.webName),
       sidebarLogoUrl: String(rawConfig.sidebarLogoUrl || DEFAULT_SERVER_INFO.sidebarLogoUrl),
       sidebarTitle: String(rawConfig.sidebarTitle || DEFAULT_SERVER_INFO.sidebarTitle),
@@ -51,10 +48,13 @@ export async function getServerInfoInternal() {
             enabled: Boolean(s.enabled),
             api_url: String(s.api_url),
             api_key: String(s.api_key)
-            // Explicitly NOT including _id here
           }))
         : DEFAULT_SERVER_INFO.shortner_servers
     };
+
+    cachedConfig = result;
+    lastFetchTime = now;
+    return result;
   } catch (error) {
     console.error("[getServerInfoInternal] Error fetching from DB, using fallbacks:", error);
     return DEFAULT_SERVER_INFO;

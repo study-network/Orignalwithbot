@@ -1,10 +1,9 @@
 // pages/api/trigger-cleanup.ts
 import type { NextApiRequest, NextApiResponse } from "next";
-import dbConnect from "@/lib/mongodb";
-import Verification from "@/models/Verification";
+import prisma from "@/lib/prisma";
 
-let lastCleanupTime = 0; // Timestamp in ms
-const CLEANUP_INTERVAL = 5 * 60 * 1000; // 5 minutes
+let lastCleanupTime = 0;
+const CLEANUP_INTERVAL = 5 * 60 * 1000;
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const now = Date.now();
@@ -16,18 +15,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   lastCleanupTime = now;
 
   try {
-    await dbConnect();
-
-    const result = await Verification.updateMany(
-      {},
-      {
-        $pull: {
-          verifiedBatch: { expireAt: { $lte: new Date() } }
+    const deleted = await prisma.verifiedBatch.deleteMany({
+      where: {
+        expireAt: {
+          not: null,
+          lte: new Date()
         }
       }
-    );
+    });
 
-    return res.status(200).json({ status: "cleaned", modified: result.modifiedCount });
+    return res.status(200).json({ status: "cleaned", deleted: deleted.count });
   } catch (error) {
     console.warn("[cleanupVerifications] skipped because database is unavailable:", error);
     return res.status(200).json({ status: "skipped", reason: "database unavailable" });

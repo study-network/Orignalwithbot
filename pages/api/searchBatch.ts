@@ -1,7 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import dbConnect from "@/lib/mongodb";
-import Batch from "@/models/Batch";
-import { authenticateUser, clearAuthCookies } from "@/utils/authenticateUser";
+import prisma from "@/lib/prisma";
+import { authenticateUser } from "@/utils/authenticateUser";
 
 export default async function handler(
   req: NextApiRequest,
@@ -22,14 +21,18 @@ export default async function handler(
   const skip = (currentPage - 1) * limit;
 
   try {
-    const user = await authenticateUser(req, res);
+    await authenticateUser(req, res);
 
     const query = {
-      batchName: { $regex: name, $options: "i" }, // case-insensitive partial match
+      batchName: { contains: name }
     };
 
-    const totalItems = await Batch.countDocuments(query);
-    const batches = await Batch.find(query).skip(skip).limit(limit).lean();
+    const totalItems = await prisma.batch.count({ where: query });
+    const batches = await prisma.batch.findMany({
+      where: query,
+      skip,
+      take: limit,
+    });
 
     return res.status(200).json({
       success: true,

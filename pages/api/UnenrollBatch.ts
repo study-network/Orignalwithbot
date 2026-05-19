@@ -1,7 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import dbConnect from "@/lib/mongodb";
-import User from "@/models/User";
-import { authenticateUser, clearAuthCookies } from "@/utils/authenticateUser";
+import prisma from "@/lib/prisma";
+import { authenticateUser } from "@/utils/authenticateUser";
 
 export default async function handler(
   req: NextApiRequest,
@@ -27,25 +26,22 @@ export default async function handler(
   }
 
   try {
-    await dbConnect();
-
     const user = await authenticateUser(req, res);
 
-    const beforeCount = user.enrolledBatches.length;
+    const deleted = await prisma.userEnrolledBatch.deleteMany({
+      where: {
+        userId: user.id,
+        batchId: batchId
+      }
+    });
 
-    user.enrolledBatches = user.enrolledBatches.filter(
-      (batch: any) => batch.batchId !== batchId
-    );
-
-    if (user.enrolledBatches.length === beforeCount) {
+    if (deleted.count === 0) {
       return res.status(200).json({ success: true, message: "Batch not found or already removed" });
     }
 
-    await user.save();
-
-    return res.status(200).json({ success: true,message: "Batch unenrolled successfully" });
+    return res.status(200).json({ success: true, message: "Batch unenrolled successfully" });
   } catch (err: any) {
     console.error("Unenroll error:", err);
-    return res.status(500).json({ success: false,message: "Internal Server Error" });
+    return res.status(500).json({ success: false, message: "Internal Server Error" });
   }
 }

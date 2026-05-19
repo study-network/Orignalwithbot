@@ -1,27 +1,23 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import dbConnect from "@/lib/mongodb";
-import User from "@/models/User";
-import Batch from "@/models/Batch";
-import ServerConfig from "@/models/ServerConfig";
+import prisma from "@/lib/prisma";
 import jwt from "jsonwebtoken";
-import { parse } from "cookie"; // ✅ FIXED
+import { parse } from "cookie";
 
 const JWT_SECRET = process.env.JWT_SECRET || "changeme";
 
 function verifyAdminTokenFromCookie(req: NextApiRequest) {
-  const cookies = parse(req.headers.cookie || ""); // ✅ VPS MEIN YE ERROR AARHA THA
+  const cookies = parse(req.headers.cookie || "");
   const token = cookies.admin_token;
   if (!token) return null;
 
   try {
     const decoded = jwt.verify(token, JWT_SECRET);
-    if (typeof decoded === "object" && decoded.admin) return decoded;
+    if (typeof decoded === "object" && (decoded as any).admin) return decoded;
     return null;
   } catch {
     return null;
   }
 }
-
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "GET") {
@@ -34,12 +30,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(401).json({ message: "Unauthorized" });
     }
 
-    await dbConnect();
-
     const [userCount, batchCount, config] = await Promise.all([
-      User.countDocuments(),
-      Batch.countDocuments(),
-      ServerConfig.findOne({ _id: 1 }).lean(),
+      prisma.user.count(),
+      prisma.batch.count(),
+      prisma.serverConfig.findUnique({ where: { id: 1 }, include: { shortner_servers: true } }),
     ]);
 
     return res.status(200).json({

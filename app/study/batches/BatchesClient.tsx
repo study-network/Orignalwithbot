@@ -185,7 +185,7 @@ export default function BatchesClient() {
                 .filter((batch) => batch.template === 'NORMAL')
                 .map((batch) => (
                   <BatchCard
-                    key={batch._id}
+                    key={batch._id || batch.batchId}
                     id={batch.batchId}
                     title={batch.batchName}
                     image={batch.batchImage}

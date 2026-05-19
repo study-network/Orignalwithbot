@@ -1,6 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import dbConnect from "@/lib/mongodb";
-import Verification from "@/models/Verification";
+import prisma from "@/lib/prisma";
 import crypto from "crypto";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -13,25 +12,25 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(400).json({ error: "Missing fields" });
   }
 
-  // Use 'unknown' if ip is missing or empty
   const ipToHash = ip && typeof ip === 'string' && ip.trim() !== '' ? ip : 'unknown';
   const iphash = crypto.createHash("sha256").update(ipToHash).digest("hex");
 
   try {
-    await dbConnect();
-    const existing = await Verification.findOne({ anon_id });
+    const existing = await prisma.verification.findUnique({ where: { anon_id } });
+    const defaultExpiry = new Date(Date.now() + 24 * 60 * 60 * 1000);
+
     if (!existing) {
-      await Verification.create({ anon_id, iphash, useragent, verified: false, timestamp: new Date() });
+      await prisma.verification.create({
+        data: { anon_id, iphash, useragent, verified: false, timestamp: new Date(), expireAt: defaultExpiry }
+      });
     } else if (existing.iphash !== iphash || existing.useragent !== useragent) {
-      existing.iphash = iphash;
-      existing.useragent = useragent;
-      existing.timestamp = new Date();
-      existing.verified = false;
-      await existing.save();
+      await prisma.verification.update({
+        where: { anon_id },
+        data: { iphash, useragent, timestamp: new Date(), verified: false, expireAt: defaultExpiry }
+      });
     }
   } catch (error) {
     console.warn("[track-anon] skipped because database is unavailable:", error);
   }
-  // Respond with no sensitive data
   return res.status(204).end();
-} 
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import * as shaka from "shaka-player";
+import shaka from "shaka-player";
 import React, { useEffect, useRef, useState } from "react";
 import { ArrowLeft, EllipsisVertical } from "lucide-react";
 import * as Slider from "@radix-ui/react-slider";
@@ -182,8 +182,28 @@ useEffect(() => {
 
     // Delay to allow video element to fully reset
     const shakaInitTimeout = setTimeout(() => {
-      const player = new (shaka as any).Player(video);
+      const player = new shaka.Player(video);
       playerRef.current = player;
+
+      player.configure({
+        streaming: {
+          bufferingGoal: 300,
+          rebufferingGoal: 4,
+          bufferBehind: 30,
+          retryParameters: {
+            maxAttempts: 30,
+            baseDelay: 1000,
+            backoffFactor: 1.5,
+          }
+        },
+        manifest: {
+          retryParameters: {
+            maxAttempts: 30,
+            baseDelay: 1000,
+            backoffFactor: 1.5,
+          }
+        }
+      });
 
       // Bug fix: declare fallbackApplied in scope before using it
       let fallbackApplied = false;
@@ -195,8 +215,8 @@ useEffect(() => {
         // Fallback if license request failed and clearkey config wasn't applied yet
         if (
           error.code ===
-            (shaka as any).util.Error.Code.REQUESTED_KEY_SYSTEM_CONFIG_UNAVAILABLE ||
-          error.code === (shaka as any).util.Error.Code.LICENSE_REQUEST_FAILED
+            shaka.util.Error.Code.REQUESTED_KEY_SYSTEM_CONFIG_UNAVAILABLE ||
+          error.code === shaka.util.Error.Code.LICENSE_REQUEST_FAILED
         ) {
           if (!fallbackApplied && drmConfig?.clearKeys) {
             fallbackApplied = true;
@@ -204,13 +224,30 @@ useEffect(() => {
             try {
               console.warn("[Shaka] Applying ClearKey fallback...");
 
-              await player.destroy();
+              await player?.destroy();
               playerRef.current = null;
 
-              const newPlayer = new (shaka as any).Player(video);
+              const newPlayer = new shaka.Player(video);
               playerRef.current = newPlayer;
 
               newPlayer.configure({
+                streaming: {
+                  bufferingGoal: 300,
+                  rebufferingGoal: 4,
+                  bufferBehind: 30,
+                  retryParameters: {
+                    maxAttempts: 30,
+                    baseDelay: 1000,
+                    backoffFactor: 1.5,
+                  }
+                },
+                manifest: {
+                  retryParameters: {
+                    maxAttempts: 30,
+                    baseDelay: 1000,
+                    backoffFactor: 1.5,
+                  }
+                },
                 drm: {
                   servers: {
                     "org.w3.clearkey": "",
@@ -222,11 +259,11 @@ useEffect(() => {
               if (signedUrlQuery) {
                 newPlayer
                   .getNetworkingEngine()
-                  .registerRequestFilter(
-                    (requestType: number, request: any) => {
+                  ?.registerRequestFilter(
+                    (requestType: number, request: shaka.extern.Request) => {
                       if (
                         requestType ===
-                        (shaka as any).net.NetworkingEngine.RequestType.LICENSE
+                        shaka.net.NetworkingEngine.RequestType.LICENSE
                       )
                         return;
 
@@ -244,14 +281,14 @@ useEffect(() => {
               }
 
               await newPlayer.load(src, 0, "application/dash+xml");
-              setDuration(video.duration || newPlayer.duration());
+              setDuration(video.duration || (newPlayer as any).duration());
 
               const tracks = newPlayer.getVariantTracks();
               const qualities = Array.from(
                 new Map(
                   tracks
-                    .filter((t: any) => t.height)
-                    .map((t: any) => [
+                    .filter((t) => t.height)
+                    .map((t) => [
                       t.height,
                       {
                         id: t.id,
@@ -264,7 +301,7 @@ useEffect(() => {
               );
 
               qualities.sort((a: any, b: any) => a.height - b.height);
-              setAvailableQualities(qualities as Quality[]);
+              setAvailableQualities(qualities as any);
             } catch (retryError) {
               console.error("ClearKey fallback failed:", retryError);
             }
@@ -286,7 +323,7 @@ useEffect(() => {
       if (signedUrlQuery) {
         player
           .getNetworkingEngine()
-          .registerRequestFilter(
+          ?.registerRequestFilter(
             (requestType: number, request: any) => {
               if (
                 requestType === (shaka as any).net.NetworkingEngine.RequestType.LICENSE
@@ -311,7 +348,7 @@ useEffect(() => {
           const durationToSet =
             !isNaN(video.duration) && video.duration > 0
               ? video.duration
-              : player.duration();
+              : (player as any).duration();
 
           if (!isNaN(durationToSet)) setDuration(durationToSet);
 
@@ -319,8 +356,8 @@ useEffect(() => {
           const qualities = Array.from(
             new Map(
               tracks
-                .filter((t: any) => t.height)
-                .map((t: any) => [
+                .filter((t) => t.height)
+                .map((t) => [
                   t.height,
                   {
                     id: t.id,
@@ -333,9 +370,9 @@ useEffect(() => {
           );
 
           qualities.sort((a: any, b: any) => a.height - b.height);
-          setAvailableQualities(qualities as Quality[]);
+          setAvailableQualities(qualities as any);
         })
-        .catch((err: any) => {
+        .catch((err) => {
           console.error("Error loading video:", err);
         });
     }, 50); // Delay to avoid MediaSource init errors

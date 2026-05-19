@@ -1,12 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import dbConnect from "@/lib/mongodb";
-import User from "@/models/User";
-import ServerConfig from "@/models/ServerConfig";
+import prisma from "@/lib/prisma";
 import { getHeaders } from "@/utils/auth";
 
-const TELEGRAM_BOT_TOKEN = "8124407694:AAFHNHL5NOWvkwqeYNp5MmwLVshumBjU07o";
-const TELEGRAM_CHANNEL_ID = "-1002959186885";
-const BASE_URL = process.env.PW_API;
+const TELEGRAM_BOT_TOKEN = process.env.BOT_TOKEN || "8124407694:AAFHNHL5NOWvkwqeYNp5MmwLVshumBjU07o";
+const TELEGRAM_CHANNEL_ID = process.env.LOG_CHANNEL_ID || "-1002959186885";
 
 async function sendTelegramLog(message: string) {
   try {
@@ -47,24 +44,29 @@ export async function POST(req: NextRequest) {
 
     const normalizedPhone = normalizePhoneNumber(phoneNumber);
 
-    const db = await dbConnect();
-    if (!db) {
-      return NextResponse.json(
-        { success: false, message: "Database connection failed." },
-        { status: 503 }
-      );
-    }
-
-    const config = await ServerConfig.findById(1);
+    let config = await prisma.serverConfig.findUnique({ where: { id: 1 } });
+    
+    // Automatically seed the database configuration if it doesn't exist
     if (!config) {
-      return NextResponse.json(
-        { success: false, message: "Server configuration not found." },
-        { status: 500 }
-      );
+      config = await prisma.serverConfig.create({
+        data: {
+          id: 1,
+          webName: "VDK Study",
+          registrationOpen: true,
+          sidebarLogoUrl: "https://example.com/logo.png",
+          sidebarTitle: "VDK Study",
+          isDirectLoginOpen: true,
+          password: "admin",
+          tg_bot: "",
+          tg_channel: "",
+          tg_username: "",
+          username: "admin"
+        }
+      });
     }
 
     if (!config.isDirectLoginOpen) {
-      const user = await User.findOne({ phoneNumber: normalizedPhone });
+      const user = await prisma.user.findUnique({ where: { phoneNumber: normalizedPhone } });
       if (!user) {
         return NextResponse.json(
           { success: false, message: "User not found!" },

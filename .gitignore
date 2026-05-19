@@ -33,3 +33,16 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+/lib/generated/prisma
+
+# logs
+logs/
+*.log
+*.log.txt
+
+# claude settings
+.claude/
+
+# test scripts
+test_prisma.ts

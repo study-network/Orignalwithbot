@@ -20,7 +20,7 @@ if (!MONGODB_URI) {
 async function seed() {
   try {
     console.log("Connecting to MongoDB...");
-    await mongoose.connect(MONGODB_URI!);
+    await mongoose.connect(MONGODB_URI as string);
     console.log("Connected.");
 
     const existingConfig = await ServerConfig.findOne({ _id: 1 });
@@ -30,10 +30,10 @@ async function seed() {
       console.log("Creating default server config...");
       const defaultConfig = {
         _id: 1,
-        webName: "PowerStudy",
+        webName: "VDK Study",
         registrationOpen: true,
         sidebarLogoUrl: "/logo.png",
-        sidebarTitle: "PowerStudy",
+        sidebarTitle: "VDK Study",
         isDirectLoginOpen: true,
         password: "Kakade tv5@",
         tg_bot: "your_bot_username",

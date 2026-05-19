@@ -109,8 +109,11 @@ export async function middleware(req: NextRequest) {
       url.pathname = "/study";
       return NextResponse.redirect(url);
     } catch {
-      // token invalid, allow to /auth
-      return redirectWithCookieClear(req);
+      // token invalid, allow to /auth but clear cookies inline to prevent infinite loop
+      const res = NextResponse.next();
+      res.cookies.set("accessToken", "", { path: "/", expires: new Date(0) });
+      res.cookies.set("refreshToken", "", { path: "/", expires: new Date(0) });
+      return res;
     }
   }
 

@@ -33,7 +33,7 @@ import {
 } from "@/components/ui/alert-dialog";
 
 interface ShortnerServer {
-  _id?: string;
+  id?: string;
   name: string;
   enabled: boolean;
   api_url: string;
@@ -111,7 +111,7 @@ export default function ShortnerAdminPage() {
       toast.error("All fields are required");
       return;
     }
-    const updated = [...servers, { ...newServer, _id: undefined }];
+    const updated = [...servers, { ...newServer, id: undefined }];
     saveServers(updated);
   };
 
@@ -213,7 +213,7 @@ export default function ShortnerAdminPage() {
               <AnimatePresence>
                 {servers.map((server, i) => (
                   <motion.div
-                    key={i}
+                    key={server.id || i}
                     initial={{ opacity: 0, y: 20 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -20 }}

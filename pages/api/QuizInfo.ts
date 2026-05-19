@@ -44,7 +44,7 @@ const findQuestionList = (value: any): any[] | null => {
   return null;
 };
 
-const looksLikeId = (value: unknown): value is string =>
+const looksLikeId = (value: unknown) =>
   typeof value === "string" && /^[a-zA-Z0-9_-]{8,}$/.test(value);
 
 const collectQuizIds = (value: any, ids = new Set<string>()) => {
@@ -83,13 +83,13 @@ const collectQuizIds = (value: any, ids = new Set<string>()) => {
       }
     }
 
-    if (isQuizKey && looksLikeId(child)) {
-      ids.add(child);
+    if (isQuizKey && looksLikeId(child as string)) {
+      ids.add(child as string);
     }
 
     if (isQuizKey && child && typeof child === "object") {
       const objectId = (child as any)._id || (child as any).id || (child as any).externalId;
-      if (looksLikeId(objectId)) ids.add(objectId);
+      if (objectId && looksLikeId(objectId)) ids.add(objectId);
     }
 
     if (child && typeof child === "object") {
@@ -140,7 +140,7 @@ export default async function handler(
   try {
     const user = await authenticateUser(req, res);
     const actualToken = user.ActualToken ?? "";
-    const PW_API = process.env.PW_API;
+    const PW_API = process.env.PW_API ?? "";
 
     const batchId = asString(req.query.BatchId);
     const subjectId = asString(req.query.SubjectId);

@@ -34,7 +34,7 @@ import AdminLayout from "@/app/components/AdminLayout";
 import { toast } from "sonner";
 
 interface EnrolledUser {
-  _id: string;
+  id: string;
   UserName: string;
   phoneNumber: string;
   telegramId?: string;
@@ -46,7 +46,7 @@ interface EnrolledUser {
 }
 
 interface Batch {
-  _id: string;
+  id: string;
   batchId: string;
   batchName: string;
   batchPrice: number;
@@ -368,7 +368,7 @@ export default function BatchesPage() {
         ) : (
           <div className="space-y-3 lg:space-y-4">
             {batches.map((batch) => (
-              <Card key={batch._id} className="overflow-hidden">
+              <Card key={batch.id} className="overflow-hidden">
                 {/* Batch Summary */}
                 <div
                   className="p-3 lg:p-4 cursor-pointer hover:bg-gray-50 transition-colors"
@@ -608,7 +608,7 @@ export default function BatchesPage() {
                             <div className="p-2 lg:p-3">
                               {batch.enrolledUsers.map((user, index) => (
                                 <div
-                                  key={user._id || `user-${index}`}
+                                  key={user.id || `user-${index}`}
                                   className={`flex items-center justify-between p-2 rounded-lg ${
                                     index !== batch.enrolledUsers.length - 1
                                       ? "border-b border-gray-100"

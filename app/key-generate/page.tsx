@@ -1,13 +1,9 @@
-import dbConnect from "@/lib/mongodb";
-import Verification from "@/models/Verification";
-import ServerConfig from "@/models/ServerConfig";
+import prisma from "@/lib/prisma";
 import crypto from "crypto";
 import KeyGenerateClient from "./KeyGenerateClient";
 import { getBatchInfo } from "@/lib/batch";
 import axios from "axios";
 import { headers } from "next/headers";
-
-import Batch from "@/models/Batch";
 import { redirect } from "next/navigation";
 
 function encryptToken(payload: object, secret: string): string {
@@ -27,33 +23,29 @@ export default async function KeyGeneratePage({ searchParams }: { searchParams?:
   let iphash = "";
   let useragent = "";
   let token = "";
-  let batchInfo = null;
   let batchName = "Batch";
   let batchImage = "";
   let shortnerServers: any[] = [];
 
   if (anon_id) {
-    await dbConnect();
-    const verification = await Verification.findOne({ anon_id });
+    const verification = await prisma.verification.findUnique({
+      where: { anon_id },
+      include: { verifiedBatch: true }
+    });
     if (verification) {
       iphash = verification.iphash || "";
       useragent = verification.useragent || "";
-      // Check if already verified for this batch
-      const verifiedBatch = verification.verifiedBatch || [];
-      const alreadyVerified = verifiedBatch.some((vb: any) => vb.batchId === batchId);
-      if (alreadyVerified) {
-        redirect(`/study/batches/${batchId}`);
-      }
+      const alreadyVerified = verification.verifiedBatch?.some((vb) => vb.batchId === batchId);
+      if (alreadyVerified) redirect(`/study/batches/${batchId}`);
     }
   }
 
   if (batchId) {
-    batchInfo = await getBatchInfo(batchId, "details");
+    const batchInfo = await getBatchInfo(batchId, "details");
     batchName = batchInfo?.name || "Batch";
     batchImage = batchInfo?.iosPreviewImageUrl || "";
-    // Fallback: If iosPreviewImageUrl is not available, fetch from Batch collection
     if (!batchImage) {
-      const batchDoc = await Batch.findOne({ batchId });
+      const batchDoc = await prisma.batch.findUnique({ where: { batchId } });
       if (batchDoc) {
         batchName = batchDoc.batchName || batchName;
         batchImage = batchDoc.batchImage || batchImage;
@@ -66,63 +58,45 @@ export default async function KeyGeneratePage({ searchParams }: { searchParams?:
   const timestamp = new Date().toISOString();
   const redirectTo = `/study/batches/${batchId}`;
 
-  const payload = {
-    anon_id,
-    batchid: batchId,
-    iphash,
-    useragent,
-    iat,
-    exp,
-    timestamp,
-    redirectTo,
-  };
+  const payload = { anon_id, batchid: batchId, iphash, useragent, iat, exp, timestamp, redirectTo };
 
   const SECRET = process.env.SHORTNER_TOKEN_SECRET?.replace(/^"|"$/g, "");
   if (anon_id && batchId && iphash && useragent && SECRET) {
     token = encryptToken(payload, SECRET);
-    // console.log("Token", `${encodeURIComponent(token)}`);
   }
 
-  // Fetch enabled shortner servers from ServerConfig and generate short links
-  await dbConnect();
-  const config = await ServerConfig.findOne({ _id: 1 });
+  const config = await prisma.serverConfig.findUnique({
+    where: { id: 1 },
+    include: { shortner_servers: true }
+  });
+
   if (config && Array.isArray(config.shortner_servers)) {
-const headersList = await headers();
-const host = headersList.get("host");
-const protocol = process.env.NODE_ENV === "production" ? "https" : "http";
-const baseUrl = `${protocol}://${host}`;
- const verifyUrl = `${baseUrl}/verify?token=${encodeURIComponent(token)}`;
-    console.log("HOST: ", host, "Verify URL: ", verifyUrl);
+    const headersList = await headers();
+    const host = headersList.get("host");
+    const protocol = process.env.NODE_ENV === "production" ? "https" : "http";
+    const baseUrl = `${protocol}://${host}`;
+    const verifyUrl = `${baseUrl}/verify?token=${encodeURIComponent(token)}`;
+
     shortnerServers = await Promise.all(
       config.shortner_servers
-        .filter((s: any) => s.enabled)
-        .map(async (s: any) => {
-          // Build the API URL 
+        .filter((s) => s.enabled)
+        .map(async (s) => {
           let apiUrl = s.api_url
             .replace("{api_key}", encodeURIComponent(s.api_key))
             .replace("{api}", encodeURIComponent(s.api_key))
             .replace("{url}", encodeURIComponent(verifyUrl));
           let shortenedUrl = "";
-          console.log("apiUrl: ",apiUrl);
           try {
             const response = await axios.get(apiUrl);
             if (response.data && response.data.shortenedUrl) {
               shortenedUrl = response.data.shortenedUrl;
             }
           } catch (err) {
-            // Optionally log error
             shortenedUrl = "";
           }
-          return {
-            name: s.name,
-            api_url: s.api_url,
-            api_key: s.api_key,
-            _id: s._id?.toString?.() || undefined,
-            shortenedUrl,
-          };
+          return { name: s.name, api_url: s.api_url, api_key: s.api_key, shortenedUrl };
         })
     );
-    console.log(shortnerServers);
   }
 
   return (
@@ -137,4 +111,4 @@ const baseUrl = `${protocol}://${host}`;
       shortnerServers={shortnerServers}
     />
   );
-} 
+}

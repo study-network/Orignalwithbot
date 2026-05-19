@@ -1,109 +1,104 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import dbConnect from "@/lib/mongodb";
-import User from "@/models/User";
-import Batch from "@/models/Batch";
+import prisma from "@/lib/prisma";
 import jwt from "jsonwebtoken";
 import axios from "axios";
 import { getHeaders } from "@/utils/auth";
 
-export default async function handler(
-  req: NextApiRequest,
-  res: NextApiResponse
-) {
-  if (req.method === "GET") {
-    return handleGetUsers(req, res);
-  } else if (req.method === "POST") {
-    return handleCheckTokenStatus(req, res);
-  } else {
-    return res.status(405).json({ message: "Method not allowed" });
-  }
+export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  if (req.method === "GET") return handleGetUsers(req, res);
+  if (req.method === "POST") return handleCheckTokenStatus(req, res);
+  return res.status(405).json({ message: "Method not allowed" });
 }
 
 async function handleGetUsers(req: NextApiRequest, res: NextApiResponse) {
   try {
-    // Read token from cookie instead of Authorization header
     const token = req.cookies?.admin_token;
-    if (!token) {
-      return res.status(401).json({ message: "No token provided" });
-    }
+    if (!token) return res.status(401).json({ message: "No token provided" });
 
-    // Verify token (optional: decode and check claims)
     const decoded = jwt.verify(token, process.env.JWT_SECRET || "changeme");
-    if (!decoded || typeof decoded !== "object" || !decoded.admin) {
+    if (!decoded || typeof decoded !== "object" || !(decoded as any).admin) {
       return res.status(401).json({ message: "Invalid token" });
     }
-
-    await dbConnect();
 
     const { page = "1", limit = "10", search = "" } = req.query;
     const pageNum = parseInt(page as string);
     const limitNum = parseInt(limit as string);
     const skip = (pageNum - 1) * limitNum;
 
-    let searchQuery = {};
-    if (search) {
-      searchQuery = {
-        $or: [
-          { UserName: { $regex: search, $options: "i" } },
-          { phoneNumber: { $regex: search, $options: "i" } },
-          { telegramId: { $regex: search, $options: "i" } },
-          { telegramName: { $regex: search, $options: "i" } },
-          { telegramUsername: { $regex: search, $options: "i" } },
-          {
-            $expr: {
-              $regexMatch: {
-                input: { $ifNull: ["$tag", ""] },
-                regex: search,
-                options: "i",
+    const searchFilter = search
+      ? {
+          OR: [
+            { UserName: { contains: search as string } },
+            { phoneNumber: { contains: search as string } },
+            { telegramId: { contains: search as string } },
+            { tag: { contains: search as string } },
+          ],
+        }
+      : {};
+
+    const [users, totalUsers] = await Promise.all([
+      prisma.user.findMany({
+        where: searchFilter,
+        orderBy: { createdAt: "desc" },
+        skip,
+        take: limitNum,
+        select: {
+          id: true,
+          UserName: true,
+          phoneNumber: true,
+          telegramId: true,
+          photoUrl: true,
+          tag: true,
+          tagExpiry: true,
+          hasLoggedIn: true,
+          createdAt: true,
+          updatedAt: true,
+          enrolledBatches: true,
+          enrolledTokens: {
+            select: {
+              batch: {
+                select: {
+                  batchId: true,
+                  batchName: true,
+                },
               },
             },
           },
-        ],
-      };
-    }
+        },
+      }),
+      prisma.user.count({ where: searchFilter }),
+    ]);
 
-    const users = await User.find(searchQuery)
-      .select("-refreshToken -ActualToken -ActualRefresh -randomId")
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(limitNum)
-      .lean();
-
-    const totalUsers = await User.countDocuments(searchQuery);
-
-    // Get all batches with enrolled tokens for efficiency
-    const allBatches = await Batch.find({
-      "enrolledTokens.ownerId": { $in: users.map((user) => user._id) },
-    })
-      .select("batchId batchName enrolledTokens.ownerId")
-      .lean();
-
-    // Create a map of user ID to their batches
-    const userBatchesMap = new Map();
-    allBatches.forEach((batch) => {
-      batch.enrolledTokens.forEach((token: any) => {
-        const userId = token.ownerId.toString();
-        if (!userBatchesMap.has(userId)) {
-          userBatchesMap.set(userId, []);
-        }
-        userBatchesMap.get(userId).push({
-          batchId: batch.batchId,
-          batchName: batch.batchName,
-        });
-      });
-    });
-
-    // Map users to their batches
+    // Map enrolledTokens → batches (purchased/active batches) for frontend compatibility
     const usersWithBatches = users.map((user) => {
-      const userId =
-        typeof user._id === "object" &&
-        user._id !== null &&
-        "toString" in user._id
-          ? (user._id as any).toString()
-          : String(user._id);
+      const seenBatchIds = new Set<string>();
+      const uniqueBatches: { batchId: string; batchName: string }[] = [];
+
+      if (user.enrolledTokens) {
+        for (const token of user.enrolledTokens) {
+          if (token.batch && !seenBatchIds.has(token.batch.batchId)) {
+            seenBatchIds.add(token.batch.batchId);
+            uniqueBatches.push({
+              batchId: token.batch.batchId,
+              batchName: token.batch.batchName,
+            });
+          }
+        }
+      }
+
       return {
-        ...user,
-        batches: userBatchesMap.get(userId) || [],
+        id: user.id,
+        UserName: user.UserName,
+        phoneNumber: user.phoneNumber,
+        telegramId: user.telegramId,
+        photoUrl: user.photoUrl,
+        tag: user.tag,
+        tagExpiry: user.tagExpiry,
+        hasLoggedIn: user.hasLoggedIn,
+        createdAt: user.createdAt,
+        updatedAt: user.updatedAt,
+        enrolledBatches: user.enrolledBatches || [],
+        batches: uniqueBatches,
       };
     });
 
@@ -123,77 +118,41 @@ async function handleGetUsers(req: NextApiRequest, res: NextApiResponse) {
   }
 }
 
-async function handleCheckTokenStatus(
-  req: NextApiRequest,
-  res: NextApiResponse
-) {
+async function handleCheckTokenStatus(req: NextApiRequest, res: NextApiResponse) {
   try {
-    // Verify admin token
     const token = req.cookies?.admin_token;
-    if (!token) {
-      return res.status(401).json({ message: "No token provided" });
-    }
+    if (!token) return res.status(401).json({ message: "No token provided" });
 
     const decoded = jwt.verify(token, process.env.JWT_SECRET || "changeme");
-    if (!decoded || typeof decoded !== "object" || !decoded.admin) {
+    if (!decoded || typeof decoded !== "object" || !(decoded as any).admin) {
       return res.status(401).json({ message: "Invalid token" });
     }
 
     const { userId } = req.body;
-    if (!userId) {
-      return res.status(400).json({ message: "User ID is required" });
-    }
+    if (!userId) return res.status(400).json({ message: "User ID is required" });
 
-    await dbConnect();
-
-    // Get user with access token
-    const user = (await User.findById(userId)
-      .select("ActualToken")
-      .lean()) as any;
-    if (!user) {
-      return res.status(404).json({ message: "User not found" });
-    }
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { ActualToken: true },
+    });
+    if (!user) return res.status(404).json({ message: "User not found" });
 
     if (!user.ActualToken) {
-      return res.status(200).json({
-        status: "no_token",
-        message: "User has no access token",
-      });
+      return res.status(200).json({ status: "no_token", message: "User has no access token" });
     }
 
-    // Check token status using the same logic as get-user-details-list
     const PW_API = process.env.PW_API;
     const url = `${PW_API}/v1/users/user-profile-info?fields=cohortId,board`;
-    // https://api.penpencil.co/v1/users/user-profile-info?fields=cohortId
 
     try {
-      const response = await axios.get(url, {
-        headers: getHeaders(user.ActualToken as string),
-      });
-
-      const responseData = response.data;
-
-      if (responseData.success === true) {
-        return res.status(200).json({
-          status: "valid",
-          message: "Token is valid",
-        });
+      const response = await axios.get(url, { headers: getHeaders(user.ActualToken) });
+      if (response.data.success === true) {
+        return res.status(200).json({ status: "valid", message: "Token is valid" });
       }
     } catch (error: any) {
       const status = error.response?.status || 500;
-
-      if (status === 401) {
-        return res.status(200).json({
-          status: "expired",
-          message: "User token expired",
-        });
-      }
-
-      return res.status(200).json({
-        status: "error",
-        message: error.response?.data?.message || "Error checking token status",
-        error: error.response?.data || error.message,
-      });
+      if (status === 401) return res.status(200).json({ status: "expired", message: "User token expired" });
+      return res.status(200).json({ status: "error", message: error.response?.data?.message || "Error checking token status" });
     }
   } catch (error: any) {
     console.error("Error checking token status:", error);

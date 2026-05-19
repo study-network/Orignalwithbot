@@ -1,10 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import dbConnect from "@/lib/mongodb";
-import User from "@/models/User";
-import Batch from "@/models/Batch";
+import prisma from "@/lib/prisma";
 import { v4 as uuidv4 } from "uuid";
 import jwt from "jsonwebtoken";
-import ServerConfig from "@/models/ServerConfig";
 import crypto from "crypto";
 
 const TELEGRAM_BOT_TOKEN = process.env.BOT_TOKEN!;
@@ -50,15 +47,12 @@ export async function POST(req: NextRequest) {
     }
 
     const normalizedPhone = normalizePhoneNumber(phoneNumber);
-    const db = await dbConnect();
-    if (!db) {
-       return NextResponse.json({ success: false, message: "Database connection failed." }, { status: 503 });
-    }
-
-    const config = await ServerConfig.findById(1);
+    
+    // Automatically use Prisma instead of Mongoose
+    const config = await prisma.serverConfig.findUnique({ where: { id: 1 } });
     const isDirectLogin = config?.isDirectLoginOpen ?? false;
 
-    let user = await User.findOne({ phoneNumber: normalizedPhone });
+    let user = await prisma.user.findUnique({ where: { phoneNumber: normalizedPhone } });
 
     if (!isDirectLogin && !user) {
       return NextResponse.json({ success: false, message: "User not found" }, { status: 404 });
@@ -90,15 +84,16 @@ export async function POST(req: NextRequest) {
 
     if (!user && isDirectLogin) {
       const userImage = data.data.user.imageId;
-      user = await User.create({
-        UserName: (data.data.user.firstName + " " + (data.data.user.lastName || "")).trim(),
-        phoneNumber: normalizedPhone,
-        telegramId: null,
-        photoUrl: userImage?.baseUrl && userImage?.key ? userImage.baseUrl + userImage.key : null,
-        tag: "user",
-        tagExpiry: null,
-        hasLoggedIn: false,
-        enrolledBatches: [],
+      user = await prisma.user.create({
+        data: {
+          UserName: (data.data.user.firstName + " " + (data.data.user.lastName || "")).trim(),
+          phoneNumber: normalizedPhone,
+          telegramId: null,
+          photoUrl: userImage?.baseUrl && userImage?.key ? userImage.baseUrl + userImage.key : null,
+          tag: "user",
+          tagExpiry: null,
+          hasLoggedIn: false,
+        }
       });
     }
 
@@ -109,10 +104,15 @@ export async function POST(req: NextRequest) {
     const realAccessToken = data.data.access_token;
     const realRefreshToken = data.data.refresh_token;
 
-    user.ActualToken = realAccessToken;
-    user.ActualRefresh = realRefreshToken;
-    user.randomId = randomId; 
-    await user.save();
+    user = await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        ActualToken: realAccessToken,
+        ActualRefresh: realRefreshToken,
+        randomId: randomId,
+      }
+    });
+
     // --- Batch Sync Logic Start ---
     async function fetchPurchasedBatches(accessToken: string, amount: string) {
       const rid = uuidv4();
@@ -143,73 +143,112 @@ export async function POST(req: NextRequest) {
       fetchPurchasedBatches(realAccessToken, "free")
     ]);
     const allBatches = [...paidBatches, ...freeBatches];
+    const allowedBatchIds = allBatches.map((batch: any) => batch._id);
+
+    // Delete user's enrolled batches that are no longer owned/purchased - disabled for permanent saving
+    /*
+    await prisma.userEnrolledBatch.deleteMany({
+      where: {
+        userId: user.id,
+        batchId: { notIn: allowedBatchIds }
+      }
+    });
+    */
+
+    // Delete user's enrolled tokens for batches they no longer own - disabled for permanent saving
+    /*
+    const tokensToDelete = await prisma.enrolledToken.findMany({
+      where: {
+        ownerId: user.id,
+        batch: {
+          batchId: { notIn: allowedBatchIds }
+        }
+      },
+      select: { id: true }
+    });
+    if (tokensToDelete.length > 0) {
+      await prisma.enrolledToken.deleteMany({
+        where: {
+          id: { in: tokensToDelete.map((t) => t.id) }
+        }
+      });
+    }
+    */
 
     for (const batch of allBatches) {
       const batchDetails = await getBatchInfo(batch._id, "details");
+      const batchPrice = batchDetails?.fee?.total || 0;
       const batchDoc = {
-        batchId: batch._id,
         batchName: batchDetails?.name || batch.name || "Unknown Batch",
-        batchPrice: batchDetails?.fee?.total || 0,
+        batchPrice: batchPrice,
         batchImage:
           batchDetails?.iosPreviewImageUrl ||
-          (batchDetails?.previewImage?.baseUrl &&
-          batchDetails?.previewImage?.key
+          (batchDetails?.previewImage?.baseUrl && batchDetails?.previewImage?.key
             ? batchDetails.previewImage.baseUrl + batchDetails.previewImage.key
             : ""),
         template: batchDetails?.template || "NORMAL",
-        BatchType: batchDetails?.fee?.total > 0 ? "PAID" : "FREE",
+        BatchType: batchPrice > 0 ? ("PAID" as const) : ("FREE" as const),
         language: batchDetails?.language || "English",
         byName: batchDetails?.byName || "Unknown",
         startDate: batchDetails?.startDate || "",
         endDate: batchDetails?.endDate || "",
         batchStatus: !(batchDetails?.isBlocked || batch.isBlocked),
       };
-      
-      const enrolledToken = {
-        ownerId: user._id,
-        accessToken: realAccessToken,
-        refreshToken: realRefreshToken,
-        tokenStatus: true,
-        randomId,
-        updatedAt: new Date(),
-      };
 
-      const existingBatch = await Batch.findOne({ batchId: batch._id });
-      if (!existingBatch) {
-        await Batch.create({ ...batchDoc, enrolledTokens: [enrolledToken] });
+      const upsertedBatch = await prisma.batch.upsert({
+        where: { batchId: batch._id },
+        update: batchDoc,
+        create: {
+          batchId: batch._id,
+          ...batchDoc,
+        },
+      });
+
+      // Update or create enrolled tokens (for video access)
+      const existingToken = await prisma.enrolledToken.findFirst({
+        where: { ownerId: user!.id, batchId: upsertedBatch.id },
+      });
+
+      if (existingToken) {
+        await prisma.enrolledToken.update({
+          where: { id: existingToken.id },
+          data: {
+            accessToken: realAccessToken,
+            refreshToken: realRefreshToken,
+            tokenStatus: true,
+            randomId,
+            updatedAt: new Date(),
+          },
+        });
       } else {
-        const tokenIdx = existingBatch.enrolledTokens.findIndex(
-          (t: any) => t.ownerId.toString() === user!._id.toString()
-        );
-        if (tokenIdx !== -1) {
-          existingBatch.enrolledTokens[tokenIdx] = enrolledToken;
-        } else {
-          existingBatch.enrolledTokens.push(enrolledToken);
-        }
-        Object.assign(existingBatch, batchDoc);
-        await existingBatch.save();
+        await prisma.enrolledToken.create({
+          data: {
+            ownerId: user!.id,
+            batchId: upsertedBatch.id,
+            accessToken: realAccessToken,
+            refreshToken: realRefreshToken,
+            tokenStatus: true,
+            randomId,
+          },
+        });
       }
     }
     // --- Batch Sync Logic End ---
 
-    const updateResult = await Batch.updateMany(
-      { "enrolledTokens.ownerId": user._id },
-      {
-        $set: {
-          "enrolledTokens.$[elem].accessToken": realAccessToken,
-          "enrolledTokens.$[elem].refreshToken": realRefreshToken,
-          "enrolledTokens.$[elem].updatedAt": new Date(),
-          "enrolledTokens.$[elem].randomId": randomId,
-          "enrolledTokens.$[elem].tokenStatus": true,
-        },
+    // Update all existing enrolled tokens for this user globally
+    await prisma.enrolledToken.updateMany({
+      where: { ownerId: user.id },
+      data: {
+        accessToken: realAccessToken,
+        refreshToken: realRefreshToken,
+        updatedAt: new Date(),
+        randomId: randomId,
+        tokenStatus: true,
       },
-      {
-        arrayFilters: [{ "elem.ownerId": user._id }],
-      }
-    );
+    });
 
     const payload = {
-      userId: user._id,
+      userId: user.id,
       name: user.UserName,
       telegramId: user.telegramId,
       PhotoUrl: user.photoUrl,
@@ -222,12 +261,17 @@ export async function POST(req: NextRequest) {
     let refreshToken = "";
     while (true) {
       refreshToken = crypto.randomBytes(64).toString("hex");
-      if (!(await User.findOne({ refreshToken }))) break;
+      const existing = await prisma.user.findFirst({ where: { refreshToken } });
+      if (!existing) break;
     }
 
-    user.refreshToken = refreshToken;
-    user.hasLoggedIn = true;
-    await user.save();
+    user = await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        refreshToken: refreshToken,
+        hasLoggedIn: true,
+      }
+    });
 
     const res = NextResponse.json({
       success: true,
@@ -235,7 +279,7 @@ export async function POST(req: NextRequest) {
       accessToken,
       refreshToken,
       user: {
-        id: user._id.toString(),
+        id: user.id,
         name: user.UserName,
         telegramId: user.telegramId,
         photoUrl: user.photoUrl,

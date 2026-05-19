@@ -24,7 +24,7 @@ export default function Home() {
   }, []);
 
   // Use sidebarTitle as webName if available, else fallback
-  const appName = serverInfo?.webName || process.env.NEXT_PUBLIC_APP_NAME || "PW Quantum";
+  const appName = serverInfo?.webName || process.env.NEXT_PUBLIC_APP_NAME || "VDK Study";
   const fullText = `Welcome to ${appName}`;
   const phrases = [
     { text: `Welcome to ${appName}`, color: "!text-cyan-300" },

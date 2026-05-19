@@ -1,6 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from "next";
-import Batch from "@/models/Batch";
-import { authenticateUser, clearAuthCookies } from "@/utils/authenticateUser";
+import prisma from "@/lib/prisma";
+import { authenticateUser } from "@/utils/authenticateUser";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "GET") {
@@ -15,25 +15,25 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   try {
-    const user = await authenticateUser(req, res); // <-- secure route with token refresh
+    await authenticateUser(req, res); // <-- secure route with token refresh
 
     // Proceed with your logic now user is authenticated
     const FIXED_LIMIT = 10;
     const skip = (pageNum - 1) * FIXED_LIMIT;
 
-    const data = await Batch.find({}, { enrolledTokens: 0 }) // exclude field
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(FIXED_LIMIT)
-      .lean();
+    const data = await prisma.batch.findMany({
+      skip,
+      take: FIXED_LIMIT,
+      orderBy: { createdAt: "desc" },
+    });
 
-    const total = await Batch.countDocuments();
+    const totalItems = await prisma.batch.count();
 
     return res.status(200).json({
       success: true,
       currentPage: pageNum,
-      totalPages: Math.ceil(total / FIXED_LIMIT),
-      totalItems: total,
+      totalPages: Math.ceil(totalItems / FIXED_LIMIT),
+      totalItems,
       data,
     });
   } catch (err: any) {

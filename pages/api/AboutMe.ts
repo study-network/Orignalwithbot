@@ -1,8 +1,6 @@
-// pages/api/getEnrolledBatches.ts
 import type { NextApiRequest, NextApiResponse } from "next";
-import { authenticateUser, clearAuthCookies } from "@/utils/authenticateUser";
-import dbConnect from '@/lib/mongodb';
-import UserModel from "@/models/User";
+import { authenticateUser } from "@/utils/authenticateUser";
+import prisma from "@/lib/prisma";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "GET") {
@@ -11,9 +9,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   try {
     const authUser = await authenticateUser(req, res); // just decodes JWT
-    await dbConnect(); // ensure DB connection
 
-    const user: any = await UserModel.findById(authUser._id).lean().exec();
+    const user = await prisma.user.findUnique({
+      where: { id: authUser.id },
+      include: { enrolledBatches: true }
+    });
 
     if (!user) {
       return res.status(404).json({ message: "User not found" });
@@ -22,7 +22,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(200).json({
       success: true,
       user: {
-        userId: user._id,
+        userId: user.id,
         name: user.UserName,
         telegramId: user.telegramId,
         PhotoUrl: user.photoUrl,

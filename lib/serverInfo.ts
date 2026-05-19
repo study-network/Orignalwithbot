@@ -4,8 +4,8 @@ export const DEFAULT_SERVER_INFO = {
   webName: process.env.NEXT_PUBLIC_APP_NAME || "VDK Study",
   sidebarLogoUrl: "/logo.png",
   sidebarTitle: "VDK Study",
-  tg_channel: "PwQuantum",
-  tg_username: "PwQuantum",
+  tg_channel: "VdkStudy",
+  tg_username: "VdkStudy",
   isDirectLoginOpen: true,
   tg_bot: "PWRAUTHBOT",
   shortner_servers: []
